@@ -3,10 +3,13 @@ import httpx
 
 
 class ProviderError(Exception):
-    def __init__(self, message, limited=False, retry_after=300):
+    def __init__(self, message, limited=False, retry_after=300, user_message=None, diagnostic=None, code=None):
         super().__init__(message)
         self.limited = limited
         self.retry_after = retry_after
+        self.user_message = user_message or message
+        self.diagnostic = diagnostic or message
+        self.code = code
 
 
 class Provider:
@@ -61,7 +64,30 @@ class Provider:
         if r.status_code >= 500:
             raise ProviderError(f"{self.name}: błąd dostawcy ({r.status_code})")
         if r.is_error:
-            raise ProviderError(f"{self.name}: HTTP {r.status_code}: {r.text[:250]}")
+            try:
+                error_data = r.json().get("error", {})
+            except (ValueError, AttributeError):
+                error_data = {}
+            code = error_data.get("code") or error_data.get("type") or "http_error"
+            detail = str(error_data.get("message") or r.reason_phrase)[:300]
+            diagnostic = f"HTTP {r.status_code} | {code} | {detail}"
+            if code == "context_length_exceeded":
+                user_message = (
+                    "Ta rozmowa zawiera za dużo wcześniejszych wiadomości, żeby model mógł ją przetworzyć. "
+                    "Użyj /reset, aby zacząć od nowa, albo wyślij krótszą wiadomość."
+                )
+            elif code in {"rate_limit_exceeded", "rate_limit"}:
+                user_message = "Usługa AI osiągnęła chwilowy limit zapytań. Spróbuj ponownie za chwilę."
+            elif code in {"invalid_api_key", "authentication_error"} or r.status_code in (401, 403):
+                user_message = "Usługa AI jest nieprawidłowo skonfigurowana. Administrator powinien sprawdzić klucz API."
+            elif code == "tool_use_failed":
+                user_message = "Nie udało się wykonać wyszukiwania internetowego. Spróbuj ponownie albo wyłącz wyszukiwanie komendą /internet enabled:false."
+            else:
+                user_message = "Usługa AI chwilowo nie może obsłużyć tego zapytania. Spróbuj ponownie później."
+            raise ProviderError(
+                f"{self.name}: {diagnostic}", user_message=user_message,
+                diagnostic=f"{self.name}: {diagnostic}", code=code
+            )
         try:
             data = r.json()
             message = data["choices"][0]["message"]
@@ -76,9 +102,9 @@ class Provider:
                 "total": int(usage.get("total_tokens") or 0),
             }
             executed = message.get("executed_tools") or data.get("executed_tools") or []
-            searched = any(
-                (x.get("type") == "browser_search" or x.get("name") == "browser_search")
-                for x in executed if isinstance(x, dict)
+            searched = sum(
+                1 for x in executed
+                if isinstance(x, dict) and x.get("type") == "browser_search"
             )
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise ProviderError(f"{self.name}: nieoczekiwany format odpowiedzi")
