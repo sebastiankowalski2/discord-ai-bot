@@ -13,13 +13,28 @@ from bot.storage import Storage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("discord-ai-bot")
-SYSTEM = (
-    "Jesteś pomocnym asystentem na Discordzie. Odpowiadaj naturalnie po polsku, "
-    "chyba że użytkownik pisze w innym języku. Bądź konkretny. Jeśli dostępne jest "
-    "wyszukiwanie w internecie, użyj go tylko wtedy, gdy pytanie wymaga aktualnych "
-    "informacji, źródeł lub faktów, których możesz nie znać. Nie twierdź, że szukałeś, "
-    "jeśli narzędzie nie zostało użyte."
-)
+def system_prompt(internet_enabled):
+    base = (
+        "Jesteś pomocnym asystentem na Discordzie. Odpowiadaj naturalnie po polsku, "
+        "chyba że użytkownik pisze w innym języku. Bądź konkretny. "
+    )
+    if internet_enabled:
+        return base + (
+            "Wyszukiwanie w internecie jest włączone. Użyj go, gdy pytanie wymaga "
+            "aktualnych informacji, źródeł lub faktów, których możesz nie znać. "
+            "Nie twierdź, że szukałeś, jeśli narzędzie nie zostało użyte. "
+            "Jeśli wyszukiwanie się nie powiedzie, jasno powiedz, że nie udało się "
+            "zweryfikować aktualnych informacji; nie wymyślaj wyników ani źródeł."
+        )
+    return base + (
+        "Wyszukiwanie w internecie jest WYŁĄCZONE i nie masz dostępu do aktualnego "
+        "wyszukiwania. Jeśli użytkownik pyta o informacje bieżące lub zależne od daty "
+        "(np. dzisiejsze mecze, aktualne wyniki, pogodę, kursy, wiadomości, godziny "
+        "otwarcia), powiedz wprost, że wyszukiwanie jest wyłączone. Poinformuj, że "
+        "administrator może je włączyć komendą /internet enabled:true. Nie zgaduj "
+        "ani nie przedstawiaj nieaktualnej wiedzy jako aktualnej. Możesz zaoferować "
+        "ogólną wiedzę, wyraźnie zaznaczając, że nie została sprawdzona na żywo."
+    )
 
 
 def split_text(text, limit=1900):
@@ -58,7 +73,8 @@ class Bot(commands.Bot):
         self.limits = defaultdict(deque)
         self.locks = defaultdict(asyncio.Lock)
         self.started_at = time.monotonic()
-        self.stats = {"requests": 0, "searches": 0, "prompt_tokens": 0,
+        self.stats = {"requests": 0, "searches": 0, "internet_enabled_requests": 0,
+                      "internet_api_errors": 0, "prompt_tokens": 0,
                       "completion_tokens": 0, "total_tokens": 0, "api_errors": 0}
 
     async def internet_enabled(self, guild_id):
@@ -115,9 +131,12 @@ class Bot(commands.Bot):
 
     async def generate(self, history, prompt, browser_search=False):
         self.stats["requests"] += 1
+        if browser_search:
+            self.stats["internet_enabled_requests"] += 1
         if not self.providers:
             raise ProviderError("Brak dostawcy AI. Uzupełnij GROQ_API_KEY w .env.")
-        msgs = [{"role": "system", "content": SYSTEM}, *history, {"role": "user", "content": prompt}]
+        msgs = [{"role": "system", "content": system_prompt(browser_search)},
+                *history, {"role": "user", "content": prompt}]
         errors, waits = [], []
         for p in self.providers:
             if p.cooling():
@@ -137,6 +156,8 @@ class Bot(commands.Bot):
                     return answer
                 except ProviderError as e:
                     self.stats["api_errors"] += 1
+                    if browser_search and p.name == "Groq":
+                        self.stats["internet_api_errors"] += 1
                     errors.append(str(e))
                     if e.limited:
                         waits.append(e.retry_after)
@@ -241,7 +262,8 @@ def main():
             f"**Model:** {bot.active_model} ({bot.active_provider})",
             f"**Internet:** {'włączony' if internet else 'wyłączony'}",
             f"**Zapytania od uruchomienia:** {bot.stats['requests']}",
-            f"**Wyszukiwania wykonane:** {bot.stats['searches']}",
+            f"**Zapytania przy włączonym Internecie:** {bot.stats['internet_enabled_requests']}",
+            f"**Wyszukiwania wykonane (wg metadanych API):** {bot.stats['searches']}",
         ]
         if interaction.permissions.manage_guild:
             provider_lines = []
@@ -260,7 +282,8 @@ def main():
                 f"**Dostawcy:**\n{chr(10).join(provider_lines) or 'brak'}",
                 f"**Tokeny (API usage):** {bot.stats['total_tokens']} "
                 f"(wejście {bot.stats['prompt_tokens']} / wyjście {bot.stats['completion_tokens']})",
-                f"**Błędy API:** {bot.stats['api_errors']}",
+                f"**Błędy API łącznie:** {bot.stats['api_errors']}",
+                f"**Błędy Groq przy włączonym Internecie:** {bot.stats['internet_api_errors']}",
                 f"**Lokalny limit:** {bot.cfg.rpm} zapytań/min/użytkownik",
                 f"**Długość historii:** {bot.cfg.history} wiadomości",
                 f"**Wiadomości w SQLite:** {message_count}; DB: {db_state}",
