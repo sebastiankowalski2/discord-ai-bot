@@ -154,8 +154,6 @@ class Bot(commands.Bot):
                     return answer
                 except ProviderError as e:
                     self.stats["api_errors"] += 1
-                    if browser_search and p.name == "Groq":
-                        self.stats["internet_api_errors"] += 1
                     self.error_logs.append(
                         f"{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())} UTC | "
                         f"{p.name} | {e.diagnostic}"
