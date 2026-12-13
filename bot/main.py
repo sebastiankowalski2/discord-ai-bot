@@ -300,11 +300,11 @@ def main():
             ]
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
-    @bot.tree.command(name="logs", description="Pokaż ostatnie błędy techniczne (administrator)")
+    @bot.tree.command(name="logs", description="Pokaż ostatnie błędy techniczne (właściciel bota)")
     async def logs(interaction: discord.Interaction):
-        if not interaction.permissions.manage_guild:
+        if bot.cfg.owner_user_id is None or interaction.user.id != bot.cfg.owner_user_id:
             await interaction.response.send_message(
-                "Ta komenda jest dostępna tylko dla administratorów z uprawnieniem Zarządzanie serwerem.",
+                "Nie masz uprawnień do użycia tej komendy.",
                 ephemeral=True,
             )
             return
