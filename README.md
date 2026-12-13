@@ -15,7 +15,7 @@ Wyszukiwanie internetowe jest **domyślnie wyłączone** i włącza je administr
 - `/reset` — usuwa pamięć bieżącego użytkownika na bieżącym kanale.
 - `/forgetme` — usuwa wszystkie wiadomości przypisane do użytkownika.
 - `/internet` — pokazuje stan; `/internet enabled:true` włącza, `/internet enabled:false` wyłącza (tylko osoby z uprawnieniem Manage Server). Ustawienie jest zapisywane w SQLite per serwer i domyślnie wyłączone.
-- `/status`, `/model`, `/help`.
+- `/status` — status i statystyki, `/logs` — ostatnie błędy techniczne (tylko administrator), `/model`, `/help`.
 - Groq Browser Search dostępne dla modeli GPT-OSS 20B/120B; model sam decyduje, czy skorzystać z narzędzia (`tool_choice:auto`). Gdy wyłączone, żadne narzędzie wyszukiwania nie jest przekazywane do API, a instrukcja systemowa nakazuje botowi jasno informować o braku dostępu do aktualnych danych (z podpowiedzią `/internet enabled:true`) zamiast zgadywać. Gdy wyszukiwanie jest włączone, bot ma jasno zgłosić niepowodzenie weryfikacji i nie wymyślać aktualnych informacji.
 - Lokalny limit zapytań, obsługa HTTP 429 i limitu długości wiadomości Discord.
 - SQLite, trwała pamięć i ustawienia po restarcie.
@@ -75,7 +75,7 @@ Pozostaw te pola puste, jeśli nie masz drugiego dostawcy. Nie zakładaj, że li
 
 ## Status i diagnostyka
 
-`/status` pokazuje model, stan internetu, liczbę zapytań i wyszukiwań. Administratorzy z uprawnieniem Manage Server widzą dodatkowo liczbę zapytań obsłużonych przy włączonym wyszukiwaniu, wykonane wyszukiwania (jeśli API zwraca ich metadane), błędy Groq przy włączonym wyszukiwaniu, listę modeli/providerów, usage tokenów raportowane przez API, błędy API, lokalny limit, długość historii, liczbę wiadomości SQLite, uptime i stan połączenia Discord. Statystyki są liczone od uruchomienia procesu i nie są billingowym licznikiem Groq. Statystyki zapytań/tokenów/błędów są liczone od uruchomienia procesu; ustawienie internetu i historia są trwałe w SQLite.
+`/status` pokazuje m.in. liczbę faktycznych użyć Browser Search raportowaną w metadanych odpowiedzi API. Licznik zlicza wykonania narzędzia, a nie zapytania wysłane przy włączonym Internecie. Administratorzy z uprawnieniem Manage Server widzą też listę providerów, usage tokenów, błędy API, lokalny limit, długość historii, liczbę wiadomości SQLite, uptime i stan Discord. `/logs` pokazuje administratorom do 10 ostatnich błędów technicznych z bieżącego uruchomienia procesu; logi są przechowywane w pamięci, znikają po restarcie i nie są publiczne. Użytkownicy otrzymują krótkie komunikaty po ludzku, bez surowych odpowiedzi HTTP/JSON. Statystyki są liczone od uruchomienia procesu i nie są billingowym licznikiem Groq.
 
 ## Prywatność
 
