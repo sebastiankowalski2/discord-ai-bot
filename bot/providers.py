@@ -1,11 +1,13 @@
 import time
 import httpx
 
+
 class ProviderError(Exception):
     def __init__(self, message, limited=False, retry_after=300):
         super().__init__(message)
         self.limited = limited
         self.retry_after = retry_after
+
 
 class Provider:
     def __init__(self, name, url, key, models, max_tokens):
@@ -20,17 +22,30 @@ class Provider:
     def cooling(self):
         return time.time() < self.cooldown_until
 
-    async def ask(self, model, messages):
+    async def ask(self, model, messages, browser_search=False):
         if self.cooling():
             raise ProviderError(f"{self.name}: limit API — przerwa", True,
                                 max(30, int(self.cooldown_until-time.time())))
+        payload = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": self.max_tokens,
+            "temperature": 0.7,
+        }
+        # Groq Browser Search is available only on the GPT-OSS models.
+        # It stays opt-in and tool_choice=auto lets the model decide per request.
+        search_supported = model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
+        if browser_search and self.name == "Groq" and search_supported:
+            payload["tools"] = [{"type": "browser_search"}]
+            payload["tool_choice"] = "auto"
+            payload["reasoning_effort"] = "low"
+
         try:
-            async with httpx.AsyncClient(timeout=45) as client:
+            async with httpx.AsyncClient(timeout=90) as client:
                 r = await client.post(
                     self.url + "/chat/completions",
                     headers={"Authorization": f"Bearer {self.key}"},
-                    json={"model": model, "messages": messages,
-                          "max_tokens": self.max_tokens, "temperature": 0.7},
+                    json=payload,
                 )
         except (httpx.TimeoutException, httpx.NetworkError) as e:
             raise ProviderError(f"{self.name}: błąd połączenia ({type(e).__name__})")
@@ -48,12 +63,25 @@ class Provider:
         if r.is_error:
             raise ProviderError(f"{self.name}: HTTP {r.status_code}: {r.text[:250]}")
         try:
-            text = r.json()["choices"][0]["message"]["content"]
+            data = r.json()
+            message = data["choices"][0]["message"]
+            text = message.get("content") or ""
             if isinstance(text, list):
                 text = "".join(x.get("text", "") for x in text if isinstance(x, dict))
             text = str(text).strip()
-        except (ValueError, KeyError, IndexError, TypeError):
+            usage = data.get("usage") or {}
+            tokens = {
+                "prompt": int(usage.get("prompt_tokens") or 0),
+                "completion": int(usage.get("completion_tokens") or 0),
+                "total": int(usage.get("total_tokens") or 0),
+            }
+            executed = message.get("executed_tools") or data.get("executed_tools") or []
+            searched = any(
+                (x.get("type") == "browser_search" or x.get("name") == "browser_search")
+                for x in executed if isinstance(x, dict)
+            )
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise ProviderError(f"{self.name}: nieoczekiwany format odpowiedzi")
         if not text:
             raise ProviderError(f"{self.name}: pusta odpowiedź")
-        return text
+        return text, tokens, searched
