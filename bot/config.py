@@ -4,8 +4,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+
 def csv(name, default=""):
     return [x.strip() for x in os.getenv(name, default).split(",") if x.strip()]
+
 
 @dataclass(frozen=True)
 class Config:
