@@ -328,7 +328,7 @@ def main():
         await interaction.response.send_message(
             "**Komendy:** `/ask` rozmowa, `/reset` wyczyść pamięć na kanale, "
             "`/forgetme` usuń wszystkie swoje dane, `/internet` zarządzanie wyszukiwaniem "
-            "(administrator), `/status` diagnostyka, `/logs` ostatnie błędy (administrator), `/model` ostatni model.\n"
+            "(administrator), `/status` diagnostyka, `/logs` ostatnie błędy (tylko właściciel bota), `/model` ostatni model.\n"
             "Pamięć jest osobna dla użytkownika i kanału. Bot nie przełącza się na płatne API. "
             "Wyszukiwanie jest domyślnie wyłączone.",
             ephemeral=True,
