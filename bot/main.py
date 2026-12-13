@@ -73,8 +73,8 @@ class Bot(commands.Bot):
         self.limits = defaultdict(deque)
         self.locks = defaultdict(asyncio.Lock)
         self.started_at = time.monotonic()
-        self.stats = {"requests": 0, "searches": 0, "internet_enabled_requests": 0,
-                      "internet_api_errors": 0, "prompt_tokens": 0,
+        self.error_logs = deque(maxlen=50)
+        self.stats = {"requests": 0, "searches": 0, "prompt_tokens": 0,
                       "completion_tokens": 0, "total_tokens": 0, "api_errors": 0}
 
     async def internet_enabled(self, guild_id):
@@ -104,7 +104,7 @@ class Bot(commands.Bot):
                 for index, chunk in enumerate(chunks):
                     await message.channel.send(chunk, reference=message if index == 0 else None)
             except ProviderError as e:
-                await message.channel.send(f"⚠️ {e}", reference=message)
+                await message.channel.send(f"⚠️ {e.user_message}", reference=message)
 
     async def setup_hook(self):
         await self.db.init()
@@ -131,8 +131,6 @@ class Bot(commands.Bot):
 
     async def generate(self, history, prompt, browser_search=False):
         self.stats["requests"] += 1
-        if browser_search:
-            self.stats["internet_enabled_requests"] += 1
         if not self.providers:
             raise ProviderError("Brak dostawcy AI. Uzupełnij GROQ_API_KEY w .env.")
         msgs = [{"role": "system", "content": system_prompt(browser_search)},
@@ -152,22 +150,36 @@ class Bot(commands.Bot):
                     self.stats["completion_tokens"] += usage["completion"]
                     self.stats["total_tokens"] += usage["total"]
                     if searched:
-                        self.stats["searches"] += 1
+                        self.stats["searches"] += searched
                     return answer
                 except ProviderError as e:
                     self.stats["api_errors"] += 1
                     if browser_search and p.name == "Groq":
                         self.stats["internet_api_errors"] += 1
-                    errors.append(str(e))
+                    self.error_logs.append(
+                        f"{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())} UTC | "
+                        f"{p.name} | {e.diagnostic}"
+                    )
+                    errors.append(e)
                     if e.limited:
                         waits.append(e.retry_after)
                         break
         wait = min(waits) if waits else 300
-        detail = " | ".join(errors[:2])
-        raise ProviderError(
-            f"Wszystkie skonfigurowane API są niedostępne. Spróbuj za ok. "
-            f"{max(1, wait//60)} min. {detail}"
-        )
+        retry = f" Spróbuj ponownie za około {max(1, wait//60)} min." if waits else " Spróbuj ponownie później."
+        if any(e.code == "context_length_exceeded" for e in errors):
+            user_message = (
+                "Ta rozmowa zawiera już za dużo wcześniejszych wiadomości, żeby model mógł ją przetworzyć. "
+                "Użyj /reset, aby rozpocząć czystą rozmowę, albo wyślij krótszą wiadomość."
+            )
+        elif any(e.code == "rate_limit_exceeded" or e.limited for e in errors):
+            user_message = "Usługa AI osiągnęła chwilowy limit zapytań." + retry
+        elif errors:
+            user_message = "Nie udało mi się teraz uzyskać odpowiedzi od usługi AI. Spróbuj ponownie później."
+        else:
+            user_message = "Wszyscy dostawcy AI są chwilowo zajęci lub niedostępni." + retry
+        diagnostics = " | ".join(e.diagnostic for e in errors[:3]) or "Brak szczegółów; dostawcy są w okresie przerwy."
+        raise ProviderError(user_message, user_message=user_message, diagnostic=diagnostics,
+                            code=errors[0].code if errors else None)
 
     async def handle_ask(self, interaction, prompt):
         if self.cfg.channel_id and interaction.channel_id != self.cfg.channel_id:
@@ -201,7 +213,7 @@ class Bot(commands.Bot):
                 for chunk in chunks[1:]:
                     await interaction.channel.send(chunk)
             except ProviderError as e:
-                await interaction.followup.send(f"⚠️ {e}")
+                await interaction.followup.send(f"⚠️ {e.user_message}")
             except Exception:
                 log.exception("Błąd obsługi /ask")
                 await interaction.followup.send("Wystąpił błąd. Spróbuj ponownie później.")
@@ -262,8 +274,7 @@ def main():
             f"**Model:** {bot.active_model} ({bot.active_provider})",
             f"**Internet:** {'włączony' if internet else 'wyłączony'}",
             f"**Zapytania od uruchomienia:** {bot.stats['requests']}",
-            f"**Zapytania przy włączonym Internecie:** {bot.stats['internet_enabled_requests']}",
-            f"**Wyszukiwania wykonane (wg metadanych API):** {bot.stats['searches']}",
+            f"**Użycia Browser Search:** {bot.stats['searches']}",
         ]
         if interaction.permissions.manage_guild:
             provider_lines = []
@@ -283,7 +294,6 @@ def main():
                 f"**Tokeny (API usage):** {bot.stats['total_tokens']} "
                 f"(wejście {bot.stats['prompt_tokens']} / wyjście {bot.stats['completion_tokens']})",
                 f"**Błędy API łącznie:** {bot.stats['api_errors']}",
-                f"**Błędy Groq przy włączonym Internecie:** {bot.stats['internet_api_errors']}",
                 f"**Lokalny limit:** {bot.cfg.rpm} zapytań/min/użytkownik",
                 f"**Długość historii:** {bot.cfg.history} wiadomości",
                 f"**Wiadomości w SQLite:** {message_count}; DB: {db_state}",
@@ -291,6 +301,23 @@ def main():
                 f"**Discord:** {'połączony' if bot.is_ready() else 'brak połączenia'}",
             ]
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
+
+    @bot.tree.command(name="logs", description="Pokaż ostatnie błędy techniczne (administrator)")
+    async def logs(interaction: discord.Interaction):
+        if not interaction.permissions.manage_guild:
+            await interaction.response.send_message(
+                "Ta komenda jest dostępna tylko dla administratorów z uprawnieniem Zarządzanie serwerem.",
+                ephemeral=True,
+            )
+            return
+        recent = list(bot.error_logs)[-10:]
+        if not recent:
+            content = "Brak zapisanych błędów od ostatniego uruchomienia bota."
+        else:
+            content = "**Ostatnie błędy (czas UTC):**\n```text\n" + "\n".join(recent) + "\n```"
+            if len(content) > 1900:
+                content = content[-1890:]
+        await interaction.response.send_message(content, ephemeral=True)
 
     @bot.tree.command(name="model", description="Pokaż ostatnio użyty model")
     async def model(interaction: discord.Interaction):
@@ -303,7 +330,7 @@ def main():
         await interaction.response.send_message(
             "**Komendy:** `/ask` rozmowa, `/reset` wyczyść pamięć na kanale, "
             "`/forgetme` usuń wszystkie swoje dane, `/internet` zarządzanie wyszukiwaniem "
-            "(administrator), `/status` diagnostyka, `/model` ostatni model.\n"
+            "(administrator), `/status` diagnostyka, `/logs` ostatnie błędy (administrator), `/model` ostatni model.\n"
             "Pamięć jest osobna dla użytkownika i kanału. Bot nie przełącza się na płatne API. "
             "Wyszukiwanie jest domyślnie wyłączone.",
             ephemeral=True,
