@@ -23,6 +23,7 @@ class Config:
     history: int
     max_tokens: int
     rpm: int
+    owner_user_id: int | None
 
     @classmethod
     def load(cls):
@@ -31,6 +32,7 @@ class Config:
             raise RuntimeError("Uzupełnij DISCORD_TOKEN w pliku .env")
         guild = os.getenv("DISCORD_GUILD_ID", "").strip()
         channel = os.getenv("ALLOWED_CHANNEL_ID", "").strip()
+        owner = os.getenv("OWNER_USER_ID", "").strip()
         return cls(
             token, os.getenv("GROQ_API_KEY", "").strip(),
             csv("GROQ_MODELS", "openai/gpt-oss-120b,openai/gpt-oss-20b"),
@@ -41,4 +43,5 @@ class Config:
             max(0, int(os.getenv("MAX_HISTORY_MESSAGES", "16"))),
             max(100, int(os.getenv("MAX_OUTPUT_TOKENS", "900"))),
             max(1, int(os.getenv("USER_REQUESTS_PER_MINUTE", "5"))),
+            int(owner) if owner.isdigit() else None,
         )
