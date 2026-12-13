@@ -75,7 +75,9 @@ Pozostaw te pola puste, jeśli nie masz drugiego dostawcy. Nie zakładaj, że li
 
 ## Status i diagnostyka
 
-`/status` pokazuje m.in. liczbę faktycznych użyć Browser Search raportowaną w metadanych odpowiedzi API. Licznik zlicza wykonania narzędzia, a nie zapytania wysłane przy włączonym Internecie. Administratorzy z uprawnieniem Manage Server widzą też listę providerów, usage tokenów, błędy API, lokalny limit, długość historii, liczbę wiadomości SQLite, uptime i stan Discord. `/logs` pokazuje administratorom do 10 ostatnich błędów technicznych z bieżącego uruchomienia procesu; logi są przechowywane w pamięci, znikają po restarcie i nie są publiczne. Użytkownicy otrzymują krótkie komunikaty po ludzku, bez surowych odpowiedzi HTTP/JSON. Statystyki są liczone od uruchomienia procesu i nie są billingowym licznikiem Groq.
+`/status` pokazuje m.in. liczbę faktycznych użyć Browser Search raportowaną w metadanych odpowiedzi API. Licznik zlicza wykonania narzędzia, a nie zapytania wysłane przy włączonym Internecie. Administratorzy z uprawnieniem Manage Server widzą też listę providerów, usage tokenów, błędy API, lokalny limit, długość historii, liczbę wiadomości SQLite, uptime i stan Discord. `/logs` pokazuje do 10 ostatnich błędów technicznych wyłącznie użytkownikowi wskazanemu przez `OWNER_USER_ID` w `.env`. Gdy zmienna jest pusta, komenda jest zablokowana dla wszystkich. Logi są przechowywane w pamięci, znikają po restarcie i są wysyłane prywatnie. Użytkownicy otrzymują krótkie komunikaty po ludzku, bez surowych odpowiedzi HTTP/JSON. Statystyki są liczone od uruchomienia procesu i nie są billingowym licznikiem Groq.
+
+Ustaw `OWNER_USER_ID` na swoje numeryczne Discord User ID (włącz tryb deweloperski Discord, kliknij swój profil prawym przyciskiem i wybierz „Kopiuj identyfikator użytkownika”). Po zmianie `.env` zrestartuj bota.
 
 ## Prywatność
 
