@@ -16,7 +16,7 @@ Wyszukiwanie internetowe jest **domyślnie wyłączone** i włącza je administr
 - `/forgetme` — usuwa wszystkie wiadomości przypisane do użytkownika.
 - `/internet` — pokazuje stan; `/internet enabled:true` włącza, `/internet enabled:false` wyłącza (tylko osoby z uprawnieniem Manage Server). Ustawienie jest zapisywane w SQLite per serwer i domyślnie wyłączone.
 - `/status`, `/model`, `/help`.
-- Groq Browser Search dostępne dla modeli GPT-OSS 20B/120B; model sam decyduje, czy skorzystać z narzędzia (`tool_choice:auto`). Gdy wyłączone, żadne narzędzie wyszukiwania nie jest przekazywane do API.
+- Groq Browser Search dostępne dla modeli GPT-OSS 20B/120B; model sam decyduje, czy skorzystać z narzędzia (`tool_choice:auto`). Gdy wyłączone, żadne narzędzie wyszukiwania nie jest przekazywane do API, a instrukcja systemowa nakazuje botowi jasno informować o braku dostępu do aktualnych danych (z podpowiedzią `/internet enabled:true`) zamiast zgadywać. Gdy wyszukiwanie jest włączone, bot ma jasno zgłosić niepowodzenie weryfikacji i nie wymyślać aktualnych informacji.
 - Lokalny limit zapytań, obsługa HTTP 429 i limitu długości wiadomości Discord.
 - SQLite, trwała pamięć i ustawienia po restarcie.
 - Groq jako domyślny provider; opcjonalny drugi endpoint zgodny z OpenAI Chat Completions. Brak płatnego fallbacku skonfigurowanego automatycznie.
@@ -75,7 +75,7 @@ Pozostaw te pola puste, jeśli nie masz drugiego dostawcy. Nie zakładaj, że li
 
 ## Status i diagnostyka
 
-`/status` pokazuje model, stan internetu, liczbę zapytań i wyszukiwań. Administratorzy z uprawnieniem Manage Server widzą dodatkowo listę modeli/providerów, usage tokenów raportowane przez API, błędy API, lokalny limit, długość historii, liczbę wiadomości SQLite, uptime i stan połączenia Discord. Statystyki zapytań/tokenów/błędów są liczone od uruchomienia procesu; ustawienie internetu i historia są trwałe w SQLite.
+`/status` pokazuje model, stan internetu, liczbę zapytań i wyszukiwań. Administratorzy z uprawnieniem Manage Server widzą dodatkowo liczbę zapytań obsłużonych przy włączonym wyszukiwaniu, wykonane wyszukiwania (jeśli API zwraca ich metadane), błędy Groq przy włączonym wyszukiwaniu, listę modeli/providerów, usage tokenów raportowane przez API, błędy API, lokalny limit, długość historii, liczbę wiadomości SQLite, uptime i stan połączenia Discord. Statystyki są liczone od uruchomienia procesu i nie są billingowym licznikiem Groq. Statystyki zapytań/tokenów/błędów są liczone od uruchomienia procesu; ustawienie internetu i historia są trwałe w SQLite.
 
 ## Prywatność
 
