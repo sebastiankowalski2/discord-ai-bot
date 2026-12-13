@@ -1,20 +1,25 @@
 # Discord AI Bot
 
-Bot w Pythonie (`discord.py`) z komendami slash, pamięcią SQLite per użytkownik + kanał i bezpiecznym zachowaniem przy limitach API.
+Bot w Pythonie (`discord.py`) z automatycznym odpowiadaniem na wybranym kanale, komendami slash, pamięcią SQLite per użytkownik + kanał i opcjonalnym wyszukiwaniem Groq Browser Search.
 
 ## Zasada kosztów
 
 Bot nie ma płatnego fallbacku, nie kupuje kredytów i nie wykonuje upgrade'u. Przy HTTP 429 robi przerwę dla danego providera, a następnie próbuje kolejnego skonfigurowanego endpointu. Gdy wszystkie opcje są niedostępne, informuje użytkownika i kończy próbę. Nie ma gwarancji, że zewnętrzny dostawca utrzyma darmowy plan lub jego limity.
 
+Wyszukiwanie internetowe jest **domyślnie wyłączone** i włącza je administrator komendą `/internet enabled:true`. Groq Browser Search może mieć odrębne warunki, limity lub rozliczenia — przed włączeniem sprawdź aktualny Usage/Billing w Groq Console. Sama dostępność darmowego planu modelu nie oznacza, że wyszukiwanie jest bezpłatne.
+
 ## Funkcje
 
+- Automatyczne odpowiedzi na zwykłe wiadomości na kanale wskazanym przez `ALLOWED_CHANNEL_ID`.
 - `/ask` — rozmowa z pamięcią oddzieloną per użytkownik i kanał.
 - `/reset` — usuwa pamięć bieżącego użytkownika na bieżącym kanale.
 - `/forgetme` — usuwa wszystkie wiadomości przypisane do użytkownika.
+- `/internet` — pokazuje stan; `/internet enabled:true` włącza, `/internet enabled:false` wyłącza (tylko osoby z uprawnieniem Manage Server). Ustawienie jest zapisywane w SQLite per serwer i domyślnie wyłączone.
 - `/status`, `/model`, `/help`.
+- Groq Browser Search dostępne dla modeli GPT-OSS 20B/120B; model sam decyduje, czy skorzystać z narzędzia (`tool_choice:auto`). Gdy wyłączone, żadne narzędzie wyszukiwania nie jest przekazywane do API.
 - Lokalny limit zapytań, obsługa HTTP 429 i limitu długości wiadomości Discord.
-- SQLite, trwała pamięć po restarcie.
-- Groq jako domyślny provider; opcjonalny drugi endpoint zgodny z OpenAI Chat Completions.
+- SQLite, trwała pamięć i ustawienia po restarcie.
+- Groq jako domyślny provider; opcjonalny drugi endpoint zgodny z OpenAI Chat Completions. Brak płatnego fallbacku skonfigurowanego automatycznie.
 
 ## Instalacja
 
@@ -23,7 +28,7 @@ Wymagany Python 3.11+.
 1. W Discord Developer Portal utwórz aplikację i bota.
 2. Skopiuj token bota.
 3. W OAuth2 -> URL Generator zaznacz `bot` oraz `applications.commands`, dodaj bota na serwer z uprawnieniami `Send Messages` i `Use Slash Commands`.
-4. Nie trzeba włączać Message Content Intent — bot działa przez slash commands.
+4. Włącz **Message Content Intent** w zakładce Bot w Developer Portal, ponieważ automatyczne odpowiedzi odczytują treść wiadomości. W kodzie intent jest również aktywowany.
 5. Zainstaluj zależności:
 
 ```bash
@@ -34,9 +39,18 @@ cp .env.example .env
 ```
 
 6. Uzupełnij `.env`: `DISCORD_TOKEN` i `GROQ_API_KEY`. Klucz Groq: https://console.groq.com/keys
-7. Uruchom: `python -m bot.main`
+7. Ustaw `ALLOWED_CHANNEL_ID` na ID kanału, na którym bot ma odpowiadać.
+8. Uruchom: `python -m bot.main`
 
 Nazwy modeli i ich dostępność mogą się zmieniać. Zweryfikuj aktualną listę modeli i limity w panelu/dokumentacji Groq. Domyślna lista modeli jest konfigurowalna przez `GROQ_MODELS`.
+
+## Wyszukiwanie w internecie
+
+Groq Browser Search jest wbudowanym narzędziem po stronie Groq i obecnie obsługuje m.in. `openai/gpt-oss-20b` oraz `openai/gpt-oss-120b`. Bot przekazuje narzędzie wyłącznie po włączeniu ustawienia `/internet`; `tool_choice:auto` pozwala modelowi zdecydować, czy wyszukiwanie jest potrzebne. Nie oznacza to, że każda odpowiedź wykona wyszukiwanie.
+
+Liczba tokenów zależy od długości historii, pytania, odpowiedzi i materiałów zwróconych przez wyszukiwanie. Bot sumuje pola `usage` zwracane przez API, jeśli są dostępne. Licznik wykonań wyszukiwania jest raportowany oddzielnie i opiera się na metadanych narzędzi w odpowiedzi API; jeśli dostawca nie zwróci informacji o narzędziu, licznik może nie odzwierciedlać wszystkich wykonań. Sprawdź również rozliczenia w Groq Console.
+
+Dokumentacja: https://console.groq.com/docs/tool-use/built-in-tools/browser-search
 
 ## Fallback
 
@@ -53,11 +67,15 @@ Pozostaw te pola puste, jeśli nie masz drugiego dostawcy. Nie zakładaj, że li
 ## Konfiguracja
 
 - `DISCORD_GUILD_ID` — ID serwera; przyspiesza synchronizację komend.
-- `ALLOWED_CHANNEL_ID` — opcjonalne ograniczenie bota do jednego kanału.
+- `ALLOWED_CHANNEL_ID` — kanał automatycznych odpowiedzi i opcjonalne ograniczenie `/ask`.
 - `DATABASE_PATH` — lokalizacja SQLite.
 - `MAX_HISTORY_MESSAGES` — liczba wiadomości kontekstu.
 - `MAX_OUTPUT_TOKENS` — limit odpowiedzi wysyłany do API.
 - `USER_REQUESTS_PER_MINUTE` — lokalny limit na użytkownika.
+
+## Status i diagnostyka
+
+`/status` pokazuje model, stan internetu, liczbę zapytań i wyszukiwań. Administratorzy z uprawnieniem Manage Server widzą dodatkowo listę modeli/providerów, usage tokenów raportowane przez API, błędy API, lokalny limit, długość historii, liczbę wiadomości SQLite, uptime i stan połączenia Discord. Statystyki zapytań/tokenów/błędów są liczone od uruchomienia procesu; ustawienie internetu i historia są trwałe w SQLite.
 
 ## Prywatność
 
@@ -71,6 +89,7 @@ Projekt wymaga hostingu, który pozwala na stały proces Pythona i trwały dysk.
 
 ```bash
 python -m compileall bot
+pytest
 ```
 
 Kod nie był testowany na Twoim koncie Discord ani na prawdziwych kluczach API. Najpierw uruchom go na prywatnym serwerze Discord. Sprawdź aktualne warunki dostawców API i hostingu przed wdrożeniem.
